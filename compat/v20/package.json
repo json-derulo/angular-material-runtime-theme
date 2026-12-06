@@ -6,17 +6,17 @@
     "test": "ng test"
   },
   "dependencies": {
-    "@angular/common": "20.3.35",
-    "@angular/compiler": "20.3.35",
-    "@angular/core": "20.3.35",
-    "@angular/platform-browser": "20.3.35",
+    "@angular/common": "20.3.36",
+    "@angular/compiler": "20.3.36",
+    "@angular/core": "20.3.36",
+    "@angular/platform-browser": "20.3.36",
     "rxjs": "7.8.2",
     "tslib": "2.9.1"
   },
   "devDependencies": {
     "@angular/build": "20.3.43",
     "@angular/cli": "20.3.43",
-    "@angular/compiler-cli": "20.3.35",
+    "@angular/compiler-cli": "20.3.36",
     "typescript": "5.9.3"
   }
 }
