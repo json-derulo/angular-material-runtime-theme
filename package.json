@@ -40,7 +40,7 @@
     "ng-packagr": "22.3.0",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
-    "typescript": "6.0.3",
+    "typescript": "7.0.2",
     "vitest": "5.1.2"
   },
   "packageManager": "pnpm@12.29.0"
