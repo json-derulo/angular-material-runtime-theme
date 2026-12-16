@@ -4,25 +4,37 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version type (patch, minor, major, or specific version)"
+        description: "Version increment (patch, minor, major) or exact stable version (e.g. 1.0.0)"
         required: true
-        default: "patch"
+        default: patch
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: write
-  packages: write
   id-token: write
 
 jobs:
   release:
-    name: Create Release
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-
+    timeout-minutes: 20
     steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve version from the latest stable tag
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          version=$(bash .github/scripts/next-version.sh "$REQUESTED")
+          echo "Releasing v$version from $GITHUB_SHA"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Install pnpm and Node.js
         uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3
@@ -30,12 +42,40 @@ jobs:
           runtime: node@26
           cache: true
 
-      - name: Configure git
+      - name: Verify the package
         run: |
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
+          pnpm lint
+          pnpm format:check
+          pnpm test
+          pnpm run build:demo
 
-      - name: Release
-        run: pnpm release "${{ github.event.inputs.version }}" --ci
+      - name: Version and pack the build output
+        working-directory: dist/lib
+        run: |
+          npm pkg set "version=$VERSION" --workspaces=false
+          jq -e --arg version "$VERSION" '.name == "angular-material-runtime-theme" and .version == $version' package.json
+          npm pack --json --pack-destination "$RUNNER_TEMP" > "$RUNNER_TEMP/pack.json"
+          git diff --exit-code HEAD
+
+      - name: Publish to npm with provenance
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          tarball=$(jq -er '.[0].filename' "$RUNNER_TEMP/pack.json")
+          versions=$(npm view angular-material-runtime-theme versions --json)
+          # Resume a release only if npm already has the exact same tarball.
+          if jq -e --arg version "$VERSION" 'index($version) != null' <<< "$versions"; then
+              published=$(npm view "angular-material-runtime-theme@$VERSION" dist.integrity)
+              test "$published" = "$(jq -er '.[0].integrity' "$RUNNER_TEMP/pack.json")"
+              echo "Identical package already published."
+          else
+              npm publish "$RUNNER_TEMP/$tarball" --access public --provenance
+          fi
+
+      - name: Create tag and GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" --target "$GITHUB_SHA" \
+            --title "Release v$VERSION" --generate-notes
